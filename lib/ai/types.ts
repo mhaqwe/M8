@@ -1,12 +1,15 @@
 export type AIProviderName = 'openai' | 'gemini' | 'anthropic';
 
 export const AVAILABLE_MODELS: Record<string, { provider: AIProviderName; label: string }> = {
-  'gpt-4o-mini': { provider: 'openai', label: 'OpenAI GPT-4o Mini' },
-  'gpt-4o': { provider: 'openai', label: 'OpenAI GPT-4o' },
-  'gemini-3.5-flash-lite': { provider: 'gemini', label: 'Gemini 3.5 Flash-Lite' },
-  'gemini-3.8-flash': { provider: 'gemini', label: 'Gemini 3.8 Flash' },
-  'claude-sonnet-5-5': { provider: 'anthropic', label: 'Claude Sonnet 5.5' },
+  'openai/gpt-5.4-mini': { provider: 'openai', label: 'OpenAI GPT-5.4 Mini' },
+  'openai/gpt-5.5': { provider: 'openai', label: 'OpenAI GPT-5.5' },
+  'google/gemini-3.5-flash-lite': { provider: 'gemini', label: 'Gemini 3.5 Flash-Lite' },
+  'google/gemini-3.8-flash': { provider: 'gemini', label: 'Gemini 3.8 Flash' },
+  'anthropic/claude-sonnet-5.5': { provider: 'anthropic', label: 'Claude Sonnet 5.5' },
 };
+
+export const DEFAULT_MODEL = 'openai/gpt-5.4-mini';
+export const FALLBACK_MODEL = 'google/gemini-3.5-flash-lite';
 
 export interface ToolCall {
   id: string;

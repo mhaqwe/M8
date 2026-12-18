@@ -18,7 +18,7 @@ const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   USER: [],
 };
 
-const BASIC_MODELS = ['gpt-4o-mini', 'gemini-3.5-flash-lite'];
+const BASIC_MODELS = ['openai/gpt-5.4-mini', 'google/gemini-3.5-flash-lite'];
 
 export function hasPermission(user: PlatformUser, permission: Permission) {
   return user.status === 'ACTIVE' && ROLE_PERMISSIONS[user.role].includes(permission);

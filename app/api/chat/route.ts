@@ -3,15 +3,13 @@ import { redis } from '@/lib/redis';
 import { getCurrentUser } from '@/lib/auth/session';
 import { canAccessModel } from '@/lib/auth/permissions';
 import { getSettings } from '@/lib/auth/platformStore';
-import { adapters } from '@/lib/ai/providerRegistry';
-import { AVAILABLE_MODELS, type UnifiedMessage } from '@/lib/ai/types';
-import { TOOLS, executeTool } from '@/lib/tools';
+import { generateWithGateway } from '@/lib/ai/gateway';
+import { AVAILABLE_MODELS, DEFAULT_MODEL, FALLBACK_MODEL, type UnifiedMessage } from '@/lib/ai/types';
 
 export const maxDuration = 60;
 
-const FALLBACK = 'gemini-3.5-flash-lite';
-const MAX_TOOL_ROUNDS = 5;
 const MAX_HISTORY = 20;
+const INSTRUCTIONS = 'أنت مساعد ذكي تحلل الصور وتستخدم الأدوات عند الحاجة.';
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 export async function POST(req: Request) {
@@ -19,14 +17,14 @@ export async function POST(req: Request) {
     const user = await getCurrentUser();
     if (!user) return fail('يجب تسجيل الدخول أولا', 401);
 
-    const { prompt = '', image, model = 'gpt-4o-mini', sessionId } = await req.json();
+    const { prompt = '', image, model = DEFAULT_MODEL, sessionId } = await req.json();
     if (typeof prompt !== 'string' || prompt.length > 20000) return fail('رسالة غير صحيحة', 400);
     if (image && (typeof image !== 'string' || !image.startsWith('data:image/') || image.length > 4_000_000)) {
       return fail('صورة غير صحيحة أو كبيرة', 400);
     }
     if (!prompt.trim() && !image) return fail('اكتب رسالة', 400);
     if (typeof sessionId !== 'string' || !/^[\w-]{8,64}$/.test(sessionId)) return fail('جلسة غير صحيحة', 400);
-    if (!Object.hasOwn(AVAILABLE_MODELS, model)) return fail('نموذج غير معروف', 400);
+    if (typeof model !== 'string' || !Object.hasOwn(AVAILABLE_MODELS, model)) return fail('نموذج غير معروف', 400);
 
     const settings = await getSettings();
     if (settings.maintenanceMode && user.role !== 'SUPER_ADMIN') return fail('المنصة في وضع الصيانة', 503);
@@ -45,60 +43,43 @@ export async function POST(req: Request) {
     const key = `chat:${user.id}:${sessionId}`;
     const history = (await redis().get<UnifiedMessage[]>(key)) ?? [];
     const text = prompt.trim() || 'صف ما تراه في هذه الصورة.';
-    const conversation: UnifiedMessage[] = [
-      { role: 'system', content: 'أنت مساعد ذكي تحلل الصور وتستخدم الأدوات عند الحاجة.' },
-      ...history,
-      { role: 'user', content: text, image },
-    ];
 
-    let active: string = model;
-    const generate = () =>
-      adapters[AVAILABLE_MODELS[active].provider]({
-        model: active,
-        messages: conversation,
-        tools: TOOLS,
+    let toolExecuted = false;
+    const generate = (activeModel: string) =>
+      generateWithGateway({
+        model: activeModel,
+        instructions: INSTRUCTIONS,
+        history,
+        prompt: text,
+        image,
         maxTokens: settings.maxTokensPerRequest,
+        userId: user.id,
+        onToolExecuted: () => {
+          toolExecuted = true;
+        },
       });
 
-    // التبديل الاحتياطي قبل تنفيذ أي أداة فقط، حتى لا تختلط صيغ المزودين
-    let response;
+    // التبديل الاحتياطي فقط إذا لم تُنفذ أي أداة، حتى لا تتكرر آثارها
+    let active = model;
+    let reply: string;
     try {
-      response = await generate();
+      reply = await generate(active);
     } catch (error) {
       console.error(error);
-      if (active === FALLBACK || !usable(FALLBACK)) throw error;
-      active = FALLBACK;
-      response = await generate();
-    }
-
-    for (let round = 0; response.toolCalls?.length; round++) {
-      if (round >= MAX_TOOL_ROUNDS) return fail('تجاوز الطلب حد استدعاء الأدوات', 500);
-      conversation.push({
-        role: 'assistant',
-        content: response.content,
-        toolCalls: response.toolCalls,
-        raw: response.raw,
-      });
-      for (const call of response.toolCalls) {
-        conversation.push({
-          role: 'tool',
-          toolCallId: call.id,
-          toolName: call.name,
-          content: await executeTool(call.name, call.argumentsJson, user.id),
-        });
-      }
-      response = await generate();
+      if (toolExecuted || active === FALLBACK_MODEL || !usable(FALLBACK_MODEL)) throw error;
+      active = FALLBACK_MODEL;
+      reply = await generate(active);
     }
 
     // يحفظ النص فقط: بلا صور ولا تفاصيل أدوات، ولمدة أسبوع
     const next: UnifiedMessage[] = [
       ...history,
       { role: 'user' as const, content: image ? `${text} [صورة مرفقة]` : text },
-      { role: 'assistant' as const, content: response.content || '...' },
+      { role: 'assistant' as const, content: reply || '...' },
     ].slice(-MAX_HISTORY);
     await redis().set(key, next, { ex: 60 * 60 * 24 * 7 });
 
-    return NextResponse.json({ result: response.content, modelUsed: active });
+    return NextResponse.json({ result: reply, modelUsed: active });
   } catch (error) {
     console.error(error);
     return fail('تعذر تنفيذ الطلب', 500);

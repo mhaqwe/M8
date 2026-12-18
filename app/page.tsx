@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import MediaCapture from '@/components/MediaCapture';
-import { AVAILABLE_MODELS } from '@/lib/ai/types';
+import { AVAILABLE_MODELS, DEFAULT_MODEL } from '@/lib/ai/types';
 
 interface UiMessage { role: 'user' | 'assistant'; text: string; model?: string }
 
@@ -12,7 +12,7 @@ export default function Home() {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [prompt, setPrompt] = useState('');
   const [image, setImage] = useState<string | null>(null);
-  const [model, setModel] = useState('gpt-4o-mini');
+  const [model, setModel] = useState(DEFAULT_MODEL);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
