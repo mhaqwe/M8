@@ -1,5 +1,4 @@
 import { redis } from '../redis';
-import { requireEnv } from '../env';
 import type { PlatformUser } from './permissions';
 
 export type StoredUser = PlatformUser & { passwordHash?: string };
@@ -18,11 +17,13 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   maintenanceMode: false,
 };
 
-export const superAdminEmail = () => requireEnv('SUPER_ADMIN_EMAIL').toLowerCase().trim();
+// Without SUPER_ADMIN_EMAIL there is simply no super admin; other logins keep working.
+const configuredAdminEmail = () => process.env.SUPER_ADMIN_EMAIL?.toLowerCase().trim() || null;
+export const superAdminEmail = configuredAdminEmail;
 
 export async function getUser(email: string): Promise<StoredUser | null> {
   const key = email.toLowerCase().trim();
-  if (key === superAdminEmail()) {
+  if (key && key === configuredAdminEmail()) {
     return { id: 'usr_super_admin', email: key, name: 'مدير النظام', role: 'SUPER_ADMIN', status: 'ACTIVE' };
   }
   return redis().hget<StoredUser>('users', key);
@@ -38,8 +39,9 @@ export function publicUser({ passwordHash: _, ...user }: StoredUser): PlatformUs
 
 export async function listUsers(): Promise<PlatformUser[]> {
   const stored = (await redis().hgetall<Record<string, StoredUser>>('users')) ?? {};
-  const admin = (await getUser(superAdminEmail()))!;
-  return [admin, ...Object.values(stored)].map(publicUser);
+  const adminEmail = configuredAdminEmail();
+  const admin = adminEmail ? await getUser(adminEmail) : null;
+  return [...(admin ? [admin] : []), ...Object.values(stored)].map(publicUser);
 }
 
 export async function getSettings(): Promise<PlatformSettings> {

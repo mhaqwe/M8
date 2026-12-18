@@ -66,7 +66,8 @@ export async function POST(req: Request) {
       reply = await generate(active);
     } catch (error) {
       console.error(error);
-      if (toolExecuted || active === FALLBACK_MODEL || !usable(FALLBACK_MODEL)) throw error;
+      const accountLevel = [401, 402, 403].includes(gatewayStatus(error) ?? 0);
+      if (accountLevel || toolExecuted || active === FALLBACK_MODEL || !usable(FALLBACK_MODEL)) throw error;
       active = FALLBACK_MODEL;
       reply = await generate(active);
     }
@@ -82,6 +83,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ result: reply, modelUsed: active });
   } catch (error) {
     console.error(error);
+    const status = gatewayStatus(error);
+    if (status === 401 || status === 402 || status === 403) {
+      return fail('خدمة الذكاء الاصطناعي غير مفعلة لهذا الحساب بعد. يرجى مراجعة إعدادات AI Gateway.', 503);
+    }
+    if (status === 429) return fail('خدمة الذكاء الاصطناعي مشغولة، حاول بعد قليل', 429);
     return fail('تعذر تنفيذ الطلب', 500);
   }
+}
+
+function gatewayStatus(error: unknown): number | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === 'object' && !seen.has(current)) {
+    seen.add(current);
+    const code = (current as { statusCode?: unknown }).statusCode;
+    if (typeof code === 'number') return code;
+    current = (current as { cause?: unknown; lastError?: unknown }).lastError ?? (current as { cause?: unknown }).cause;
+  }
+  return undefined;
 }
