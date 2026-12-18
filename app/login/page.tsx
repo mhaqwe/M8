@@ -18,6 +18,12 @@ export default function Login() {
     else setError((await res.json()).error);
   }
 
+  async function guest() {
+    const res = await fetch('/api/auth/guest', { method: 'POST' });
+    if (res.ok) window.location.href = '/';
+    else setError((await res.json()).error);
+  }
+
   return (
     <main className="min-h-screen flex items-center justify-center p-6">
       <form onSubmit={submit} className="w-full max-w-sm flex flex-col gap-3">
@@ -27,6 +33,7 @@ export default function Login() {
         <input className="border rounded p-2" type="password" required placeholder="كلمة المرور"
           value={password} onChange={(e) => setPassword(e.target.value)} />
         <button className="bg-blue-600 text-white rounded p-2">دخول</button>
+        <button type="button" onClick={guest} className="border rounded p-2">دخول كضيف بدون حساب</button>
         {error && <p className="text-red-600 text-sm">{error}</p>}
       </form>
     </main>

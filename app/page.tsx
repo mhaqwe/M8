@@ -35,14 +35,19 @@ export default function Home() {
     setMessages((m) => [...m, { role: 'user', text: prompt || '[صورة مرفقة]' }]);
     setLoading(true);
     try {
-      const res = await fetch('/api/chat', {
+      const send = () => fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, image, model, sessionId }),
       });
+      let res = await send();
       if (res.status === 401) {
-        window.location.href = '/login';
-        return;
+        const guest = await fetch('/api/auth/guest', { method: 'POST' });
+        if (!guest.ok) {
+          window.location.href = '/login';
+          return;
+        }
+        res = await send();
       }
       const data = await res.json();
       setMessages((m) => [...m, { role: 'assistant', text: data.result || data.error || 'لا يوجد رد', model: data.modelUsed }]);
